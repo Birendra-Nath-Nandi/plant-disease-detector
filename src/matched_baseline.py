@@ -71,9 +71,22 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Frozen-feature probe at a fixed input size")
     parser.add_argument("--size", type=int, default=160)
     parser.add_argument("--batch-size", type=int, default=64)
+    parser.add_argument("--variant", choices=["color", "segmented"], default="color",
+                        help="segmented = leaf isolated, background removed")
+    parser.add_argument("--tag", type=str, default="",
+                        help="suffix for cached features, e.g. _segmented")
     args = parser.parse_args()
 
     cfg = load_config()
+    if args.variant != "color":
+        # Same grouped splits, but leaves isolated from their background. If
+        # accuracy holds up, the model was reading the lesion; if it collapses,
+        # it was reading the lab background.
+        cfg["dataset"] = dict(cfg["dataset"],
+                              image_root=f"data/raw/{args.variant}",
+                              train_split=cfg["dataset"]["train_split"].replace("/color_", f"/{args.variant}_"),
+                              test_split=cfg["dataset"]["test_split"].replace("/color_", f"/{args.variant}_"))
+        print(f"variant: {args.variant}", flush=True)
     # Keep the eval crop ratio identical to the 224 recipe (256/224).
     cfg["image"] = {"size": args.size,
                     "eval_resize": int(round(args.size * 256 / 224))}
@@ -88,7 +101,7 @@ def main() -> None:
 
     def cached(split: str, dataset):
         """Reuse embeddings across runs; re-embedding 44k images is the slow part."""
-        path = feat_dir / f"{cfg['model']['architecture']}_{split}_{args.size}.npz"
+        path = feat_dir / f"{cfg['model']['architecture']}_{split}_{args.size}{args.tag}.npz"
         if path.is_file():
             print(f"using cached {path.name}", flush=True)
             with np.load(path) as data:
@@ -137,7 +150,7 @@ def main() -> None:
     print(f"field: {field_acc:.4f} (macro-F1 {field_f1:.4f}, top5 {top5:.4f})", flush=True)
 
     summary = {
-        "track": f"A (frozen features) @ {args.size}px",
+        "track": f"A (frozen features) @ {args.size}px {args.variant}",
         "image_size": args.size,
         "lab_accuracy": lab_acc,
         "lab_macro_f1": lab_f1,
@@ -149,7 +162,7 @@ def main() -> None:
     }
     reports = resolve(cfg["paths"]["reports_dir"])
     reports.mkdir(parents=True, exist_ok=True)
-    out = reports / f"matched_baseline_{args.size}.json"
+    out = reports / f"matched_baseline_{args.size}{args.tag}.json"
     with open(out, "w", encoding="utf-8") as fh:
         json.dump(summary, fh, indent=2)
     print(f"\nwrote {out}")

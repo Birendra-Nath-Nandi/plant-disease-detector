@@ -5,6 +5,66 @@ crops, using a MobileNetV3-Small backbone, and report accuracy **honestly**.
 
 > A demonstration project. **Not agronomic advice.**
 
+> **Status: the author attempt did not reach field-usable accuracy, and this
+> project is paused.** It is published as a documented negative result rather
+> than a working product. The measured limitation, what was ruled out, and where
+> a new contributor should start are in [Call for help](#call-for-help).
+
+---
+
+---
+
+## Call for help
+
+**I set out to build a plant disease detector that works on real photos, and I
+did not get there.** The best result is 18.74% on real field photos against
+96.73% on lab photos. That gap is the honest outcome of this repository, and the
+project is stopped here rather than shipped as though it worked.
+
+I am leaving it public because the negative results below cost real effort to
+obtain, and they save the next person from repeating them. If you can take this
+further, the code runs end to end and every number reproduces in minutes.
+
+### What is already ruled out — do not spend time on these
+
+| Hypothesis | Experiment | Result |
+|---|---|---|
+| The model is reading the lab background | Same probe, leaf isolated on black (`--variant segmented`) | **97.72% -> 96.73% lab.** Not the cause. |
+| Augmentation will close the gap | Track B, head-only fine-tune with augmentation | **+1.09 field points, McNemar p = 0.125.** Not significant. |
+| The leaf is just too small in frame | Crop each frame to its annotated bounding box | **+5.35 field points** (18.23% -> 23.58%). Real, but small. |
+| Image resolution is the issue | Same probe at 160px vs 224px | **-3.96 field points** vs -0.83 lab points. Resolution helps, and far more in the field. |
+
+### What I believe the actual problem is
+
+PlantVillage is single leaves on a uniform surface. PlantDoc is whole scenes:
+soil, sky, several plants, occlusion, harsh light. The model has learned lesions
+well and still fails outside controlled framing. My estimate of the remaining
+levers, in order of expected payoff:
+
+1. **Field-domain training data.** This is the bottleneck. 2,578 PlantDoc images
+   across 29 classes (11 with at least 100 examples) cannot carry a field model
+   on their own. Larger field datasets — bigger PlantDoc-derived collections,
+   Cassava, or Roboflow Universe leaf-disease sets — with domain mixing against
+   PlantVillage is the step that plausibly converts ~20% into 60%+.
+2. **A ten-crop multi-scale ensemble at inference.** Cropping already bought 5
+   points; a proper ensemble of centre/corner/scale crops typically adds
+   several more, and costs nothing to train.
+3. **Calibrated abstention.** The current threshold answers 72% of field images
+   at 20% accuracy. A threshold fitted on held-out field data would abstain
+   instead of being confidently wrong. That makes the tool honest, not better.
+
+**A realistic outcome is 50-70% on the field set, and 75%+ only on the
+better-represented classes.** I could not get there, and I would rather say so
+than report a number that a reader would mistake for working software.
+
+### Where to start
+
+- Read [Field evaluation](#field-evaluation--the-number-that-matters) for the numbers that matter.
+- `python -m src.field_eval` reproduces the field gap.
+- `python -m src.matched_baseline --size 224 --variant segmented` reproduces the background test.
+- `python -m src.finetune --freeze-backbone --size 160 --epochs 3 --batch-size 64 --lr 1e-2 --skip-field` reproduces Track B in about 26 minutes on a laptop CPU.
+- Open an issue describing what you plan to try. Fork freely.
+
 ---
 
 ## The point of this project
@@ -42,6 +102,9 @@ not improve on this — see
 [Does fine-tuning close the gap?](#does-fine-tuning-close-the-gap-track-b).
 The shipped model is still Track A.
 
+**None of this is field-usable.** The clearest single number in this repo is
+18.74% on real field photos. See [Call for help](#call-for-help).
+
 ![Track A confusion matrix](reports/track_a_confusion.png)
 
 ### What the confusion matrix actually shows
@@ -71,6 +134,7 @@ leaves per frame, clutter, occlusion, motion blur. Not lab imagery.
 | Evaluation condition | Top-1 | macro-F1 | top-5 |
 |---|---|---|---|
 | PlantVillage, lab photos | **97.72%** | 0.9688 | — |
+| PlantVillage, background removed | 96.73% | 0.9599 | — |
 | PlantDoc, whole scene | **18.23%** | 0.1174 | 48.02% |
 | PlantDoc, cropped to the annotated leaf | **23.58%** | 0.1630 | 58.30% |
 
@@ -80,13 +144,27 @@ leaves per frame, clutter, occlusion, motion blur. Not lab imagery.
 that PlantDoc covers), so 18% is five times chance — the model is learning
 something real that partly transfers. It is also nowhere near usable.
 
-### Framing is not the problem
+### Three cheap explanations, all tested
 
-PlantVillage photos are leaf-filling crops, PlantDoc frames are whole scenes, so
-the whole-scene number could just mean "the leaf was too small in the frame".
-Cropping each frame to its annotated bounding box tests that directly: accuracy
-rises only to **23.58%**. Framing explains about 5 points of a 79-point gap.
-The rest is appearance shift — lighting, background, occlusion, texture.
+**Framing.** PlantVillage photos are leaf-filling crops, PlantDoc frames are
+whole scenes, so the whole-scene number could just mean "the leaf was too small
+in the frame". Cropping each frame to its annotated bounding box tests that
+directly: accuracy rises only to **23.58%**. Framing explains about 5 points of
+a 79-point gap.
+
+**Background.** PlantVillage leaves sit on a uniform lab background, which a
+model can memorise. Re-running the identical probe on the *Segmented* variant,
+where the background is replaced with black, drops lab accuracy only from
+97.72% to **96.73%**. The model was reading the lesion, not the background.
+This contradicts the usual "it is just learning the grey background"
+explanation, and is one of the more useful negative results here.
+
+**Input resolution.** The same probe at 160px instead of 224px loses **0.83**
+lab points but **3.96** field points. Field photos are the ones that need the
+pixels, because the leaf occupies a small part of the frame.
+
+What is left is appearance shift at the scene level — lighting, clutter,
+occlusion, several plants per frame — which none of the cheap levers touch.
 
 ### Does fine-tuning close the gap? (Track B)
 
@@ -292,6 +370,7 @@ src/field_eval.py     PlantDoc loading, label mapping, lab-vs-field gap
 src/finetune.py       augmented fine-tuning, lab + field eval per epoch
 src/matched_baseline.py  frozen probe at any input size (the controlled baseline)
 src/paired_test.py    McNemar test on identical field images
+src/build_segmented_splits.py  map Color splits onto the Segmented variant
 src/predict.py        single-image inference + attention maps
 notebooks/            Colab notebook for Track C
 app.py                Streamlit front end
@@ -315,6 +394,8 @@ data/                 dataset (gitignored)
   augmentation on) gains +1.09 field points at matched resolution, with McNemar
   p = 0.125 — not significant. Full fine-tuning (Track C) has never been run, so
   whether feature adaptation closes the gap remains a hypothesis.
+- **The project did not reach a usable result.** Best field accuracy is 18.74%.
+  It is published as a negative result, not as a working tool.
 - **38 classes only.** Anything outside those classes has no correct answer.
 - **This is not a diagnosis.** Do not decide how to treat a crop from this.
 
