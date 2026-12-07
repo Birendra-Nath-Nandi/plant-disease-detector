@@ -241,6 +241,7 @@ def main() -> None:
     print(f"\nwrote {models_dir / 'model.pt'}")
     print(f"lab {last['lab_accuracy']:.4f} | field {last['field_accuracy']:.4f} "
           f"| gap {summary['accuracy_drop']:.4f}")
+    print("\n=== FINISHED ===", flush=True)
 
 
 if __name__ == "__main__":
