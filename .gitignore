@@ -1,0 +1,26 @@
+# Environment
+venv/
+.venv/
+__pycache__/
+*.pyc
+
+# Data (PlantVillage is ~2 GB; never commit it)
+data/
+
+# Model weights (large binaries; ship via releases or rebuild)
+models/*.pt
+models/*.pth
+models/*.onnx
+models/*.joblib
+
+# Generated reports / plots, except the figures the README embeds
+reports/*
+!reports/track_a_confusion.png
+!reports/field_gap.png
+!reports/field_gap_crop.png
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
