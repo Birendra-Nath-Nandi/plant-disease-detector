@@ -48,6 +48,7 @@ PLANTDOC_TO_PLANTVILLAGE = {
     "grape leaf": "Grape___healthy",
     "grape leaf black rot": "Grape___Black_rot",
     "Peach leaf": "Peach___healthy",
+    "Potato leaf": "Potato___healthy",
     "Potato leaf early blight": "Potato___Early_blight",
     "Potato leaf late blight": "Potato___Late_blight",
     "Raspberry leaf": "Raspberry___healthy",
@@ -62,6 +63,7 @@ PLANTDOC_TO_PLANTVILLAGE = {
     "Tomato leaf yellow virus": "Tomato___Tomato_Yellow_Leaf_Curl_Virus",
     "Tomato mold leaf": "Tomato___Leaf_Mold",
     "Tomato Septoria leaf spot": "Tomato___Septoria_leaf_spot",
+    "Tomato two spotted spider mites leaf": "Tomato___Spider_mites Two-spotted_spider_mite",
 }
 
 

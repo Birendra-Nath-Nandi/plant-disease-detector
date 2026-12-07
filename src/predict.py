@@ -152,16 +152,25 @@ class Predictor(_Base):
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         self._setup_preprocess(self.cfg)
 
+        ckpt = Path(checkpoint) if checkpoint else (resolve(self.cfg["paths"]["models_dir"]) / "model.pt")
+        payload = torch.load(ckpt, map_location=self.device) if ckpt.is_file() else None
+
+        # A Track C checkpoint carries its own architecture; do not assume
+        # config.json still matches whatever was trained.
         name = self.cfg["model"]["architecture"]
+        state = payload
+        if isinstance(payload, dict) and "state_dict" in payload:
+            name = payload.get("architecture", name)
+            state = payload["state_dict"]
+
         weights = get_model_weights(name)[self.cfg["model"]["weights"]]
         model = get_model(name, weights=weights)
-        in_features = model.classifier[-1].in_features
-        model.classifier[-1] = torch.nn.Linear(in_features, len(self.classes))
+        model.classifier[-1] = torch.nn.Linear(
+            model.classifier[-1].in_features, len(self.classes)
+        )
         self.model = model.to(self.device).eval()
-
-        ckpt = Path(checkpoint) if checkpoint else (resolve(self.cfg["paths"]["models_dir"]) / "model.pt")
-        if ckpt.is_file():
-            self.model.load_state_dict(torch.load(ckpt, map_location=self.device))
+        if state is not None:
+            self.model.load_state_dict(state)
             self.trained = True
 
     def predict_proba(self, image: Image.Image) -> np.ndarray:

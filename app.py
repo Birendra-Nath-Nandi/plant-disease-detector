@@ -97,8 +97,8 @@ else:
 
 with st.expander("Honest limitations"):
     st.markdown(
-        "• **97.7% on PlantVillage lab photos, 18.3% on real field photos** "
-        "(PlantDoc, 2,575 images). The second number is the honest one.\n\n"
+        "• **97.7% on PlantVillage lab photos, 18.2% on real field photos** "
+        "(PlantDoc, 2,578 images). The second number is the honest one.\n\n"
         "• PlantVillage images are single leaves on uniform grey backgrounds. "
         "A phone photo has clutter, lighting and occlusion the model never saw.\n\n"
         "• **The unknown threshold is not reliable on field photos.** The model "
