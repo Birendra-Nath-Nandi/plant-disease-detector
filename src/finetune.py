@@ -122,6 +122,8 @@ def train(
     if freeze_backbone:
         for param in model.features.parameters():
             param.requires_grad = False
+    print(f"device: {device} | epochs: {epochs} | image size: {cfg['image']['size']} "
+          f"| train images: {len(train_ds):,}", flush=True)
     trainable = [p for p in model.parameters() if p.requires_grad]
     print(f"trainable params: {sum(p.numel() for p in trainable):,} / {sum(p.numel() for p in model.parameters()):,}")
 
@@ -129,6 +131,8 @@ def train(
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimiser, T_max=epochs)
 
     # Field set loaded once; reused every epoch so the trend is comparable.
+    print("\nloading the field set before training starts. This is the slow,\n"
+          "silent step - do not interrupt it.", flush=True)
     data_dir = resolve("data/plantdoc")
     files = sorted(Path(data_dir).glob("*.parquet"))
     label_to_index = {name: i for i, name in enumerate(classes)}
@@ -154,7 +158,7 @@ def train(
             running += loss.item() * labels.size(0)
             seen += labels.size(0)
             correct += (logits.argmax(1) == labels).sum().item()
-            if step % 200 == 0:
+            if step % 50 == 0:
                 rate = seen / (time.time() - t0)
                 print(f"  epoch {epoch} step {step}/{len(train_loader)} "
                       f"loss {running / seen:.4f} train-acc {correct / seen:.4f} {rate:.0f} img/s", flush=True)

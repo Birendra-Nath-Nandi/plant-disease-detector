@@ -81,6 +81,15 @@ def load_plantdoc(
     frame", which are two different failures worth separating.
     """
     import pandas as pd
+    import pyarrow.parquet as pq
+
+    # Decoding thousands of parquet rows is slow and otherwise silent, which
+    # makes the caller look hung. Report progress so it can be distinguished
+    # from a stall.
+    total_rows = sum(pq.ParquetFile(str(p)).metadata.num_rows for p in paths)
+    print(f"decoding PlantDoc: {total_rows:,} frames from {len(paths)} parquet "
+          f"file(s) - this takes a couple of minutes on first load...", flush=True)
+    processed = 0
 
     images: list[Image.Image] = []
     labels: list[int] = []
@@ -91,6 +100,9 @@ def load_plantdoc(
     for path in paths:
         df = pd.read_parquet(path, columns=["image", "objects"])
         for _, row in df.iterrows():
+            processed += 1
+            if processed % 1000 == 0:
+                print(f"  decoded {processed:,}/{total_rows:,}", flush=True)
             objs = row["objects"]
             cats = list(objs["category"])
             areas = list(objs["area"])
@@ -130,7 +142,8 @@ def load_plantdoc(
             break
 
     print(f"field images loaded: {len(images):,}  (dropped {dropped}, "
-          f"{multi_object:,} frames had >1 distinct category, unmapped {sorted(unmapped)})")
+          f"{multi_object:,} frames had >1 distinct category, unmapped {sorted(unmapped)})",
+          flush=True)
     return images, labels
 
 
