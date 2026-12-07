@@ -25,6 +25,7 @@ import torch
 import torch.nn.functional as F
 from PIL import Image
 from torch.utils.data import DataLoader
+from tqdm.auto import tqdm
 from torchvision.models import get_model, get_model_weights
 
 from .data import build_transforms, load_config, resolve
@@ -130,14 +131,23 @@ def train(
     optimiser = torch.optim.AdamW(trainable, lr=lr, weight_decay=0.01)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimiser, T_max=epochs)
 
-    # Field set loaded once; reused every epoch so the trend is comparable.
-    print("\nloading the field set before training starts. This is the slow,\n"
-          "silent step - do not interrupt it.", flush=True)
     data_dir = resolve("data/plantdoc")
     files = sorted(Path(data_dir).glob("*.parquet"))
     label_to_index = {name: i for i, name in enumerate(classes)}
-    field_images, field_labels = load_plantdoc(files, label_to_index)
-    y_field = np.asarray(field_labels)
+
+    # Decoding the field set takes ~2 minutes and produces no useful output.
+    # Doing it up front looks like a hang, so it is deferred until the first
+    # epoch has actually trained and printed progress. Cached after that.
+    _field: dict[str, object] = {}
+
+    def field_set():
+        if "images" not in _field:
+            print("\nfirst epoch done. now decoding the field set "
+                  "(one-off, ~2 min) - this is expected, let it run...", flush=True)
+            imgs, labs = load_plantdoc(files, label_to_index)
+            _field["images"] = imgs
+            _field["y"] = np.asarray(labs)
+        return _field["images"], _field["y"]
 
     history = []
     for epoch in range(1, epochs + 1):
@@ -147,7 +157,8 @@ def train(
         running, seen, correct = 0.0, 0, 0
         t0 = time.time()
 
-        for step, (images, labels) in enumerate(train_loader, 1):
+        bar = tqdm(train_loader, desc=f"epoch {epoch}/{epochs}", leave=False)
+        for step, (images, labels) in enumerate(bar, 1):
             images, labels = images.to(device), labels.to(device)
             optimiser.zero_grad(set_to_none=True)
             logits = model(images)
@@ -158,12 +169,13 @@ def train(
             running += loss.item() * labels.size(0)
             seen += labels.size(0)
             correct += (logits.argmax(1) == labels).sum().item()
-            if step % 50 == 0:
-                rate = seen / (time.time() - t0)
-                print(f"  epoch {epoch} step {step}/{len(train_loader)} "
-                      f"loss {running / seen:.4f} train-acc {correct / seen:.4f} {rate:.0f} img/s", flush=True)
+            if step % 20 == 0:
+                bar.set_postfix(loss=f"{running / seen:.4f}",
+                                acc=f"{correct / seen:.3f}",
+                                rate=f"{seen / (time.time() - t0):.0f}im/s")
 
         scheduler.step()
+        field_images, y_field = field_set()
         lab_acc, lab_f1 = lab_metrics(model, test_loader, device)
         probs = field_probs(model, field_images, cfg, device)
         fm = field_metrics(probs, y_field)

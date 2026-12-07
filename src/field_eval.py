@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import time
 from pathlib import Path
 
 import numpy as np
@@ -90,6 +91,7 @@ def load_plantdoc(
     print(f"decoding PlantDoc: {total_rows:,} frames from {len(paths)} parquet "
           f"file(s) - this takes a couple of minutes on first load...", flush=True)
     processed = 0
+    _t0 = time.time()
 
     images: list[Image.Image] = []
     labels: list[int] = []
@@ -101,8 +103,9 @@ def load_plantdoc(
         df = pd.read_parquet(path, columns=["image", "objects"])
         for _, row in df.iterrows():
             processed += 1
-            if processed % 1000 == 0:
-                print(f"  decoded {processed:,}/{total_rows:,}", flush=True)
+            if processed % 500 == 0:
+                print(f"  decoded {processed:,}/{total_rows:,} "
+                      f"({time.time() - _t0:.0f}s)", flush=True)
             objs = row["objects"]
             cats = list(objs["category"])
             areas = list(objs["area"])
