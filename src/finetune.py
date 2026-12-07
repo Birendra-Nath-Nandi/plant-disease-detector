@@ -302,6 +302,17 @@ def evaluate_only(cfg: dict, architecture: str | None = None, size: int | None =
         "accuracy_drop": lab_acc - fm["accuracy"],
         "evaluated_only": True,
     }
+    # Keep the training history; this run only adds the field measurement.
+    prior = reports / "finetune_metrics.json"
+    if prior.is_file():
+        try:
+            old = json.loads(prior.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            old = {}
+        if "history" in old:
+            summary["history"] = old["history"]
+            summary["epochs"] = old.get("epochs")
+
     _write_metrics(reports, summary)
     print("\n=== FINISHED ===", flush=True)
     return summary

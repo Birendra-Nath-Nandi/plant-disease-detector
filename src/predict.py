@@ -208,11 +208,19 @@ class Predictor(_Base):
         return self._blend(image, cam), {"cam_score": score, "mode": "Grad-CAM"}
 
 
-def load_predictor(cfg: dict | None = None):
-    """Prefer a fine-tuned checkpoint if one exists, else fall back to Track A."""
+def load_predictor(cfg: dict | None = None, prefer_finetuned: bool | None = None):
+    """Choose which model to serve.
+
+    Track A currently wins on both lab (97.72%) and field (18.23%) accuracy, so
+    it is the default. A fine-tuned checkpoint is served only when explicitly
+    requested: preferring it automatically once made the app silently serve a
+    model that was worse on every measured metric.
+    """
     cfg = cfg or load_config()
     models_dir = resolve(cfg["paths"]["models_dir"])
-    if (models_dir / "model.pt").is_file():
+    if prefer_finetuned is None:
+        prefer_finetuned = bool(cfg.get("model", {}).get("prefer_finetuned", False))
+    if prefer_finetuned and (models_dir / "model.pt").is_file():
         return Predictor(cfg)
     return TrackAPredictor(cfg)
 

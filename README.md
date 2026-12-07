@@ -37,6 +37,11 @@ row is the one that matters. Full breakdown, the cropped-to-leaf ablation and
 the confidence-threshold failure are under
 [Field evaluation](#field-evaluation--the-number-that-matters).
 
+Track B (head-only fine-tune, augmentation on) was run to completion and did
+not improve on this — see
+[Does fine-tuning close the gap?](#does-fine-tuning-close-the-gap-track-b).
+The shipped model is still Track A.
+
 ![Track A confusion matrix](reports/track_a_confusion.png)
 
 ### What the confusion matrix actually shows
@@ -83,6 +88,46 @@ Cropping each frame to its annotated bounding box tests that directly: accuracy
 rises only to **23.58%**. Framing explains about 5 points of a 79-point gap.
 The rest is appearance shift — lighting, background, occlusion, texture.
 
+### Does fine-tuning close the gap? (Track B)
+
+Track B freezes the backbone and trains only the classifier head **with
+augmentation on**, so any change in its field number is attributable to
+augmentation alone.
+
+That only holds if everything else is held fixed — including input resolution.
+Track A is measured at 224px, so comparing a 224px probe against a 160px
+fine-tune confounds resolution with training. The control row below is the same
+frozen probe recomputed at 160px (`python -m src.matched_baseline --size 160`).
+
+| Model | Input | Lab top-1 | Field top-1 | Field macro-F1 |
+|---|---|---|---|---|
+| Track A, frozen probe | 224px | 97.72% | 18.23% | 0.1174 |
+| Track A, frozen probe — control | 160px | 96.89% | 14.27% | 0.0928 |
+| Track B, head fine-tune + augmentation | 160px | 94.95% | 15.36% | 0.1030 |
+
+Only the bottom two rows are a controlled comparison.
+
+**Resolution costs far more in the field than in the lab.** Going from 224px to
+160px costs 0.83 points on lab photos but 3.96 points on field photos. In a
+whole-scene photo the leaf is small, so losing pixels destroys exactly the
+evidence the classifier needs.
+
+**Augmentation did not solve it.** At matched resolution Track B is +1.09 field
+points and −1.94 lab points. On a paired test over the same 2,578 images, 141
+were recognised only by the frozen probe and 169 only by the fine-tune;
+McNemar's exact test gives **p = 0.125**, so the difference is not
+distinguishable from zero.
+
+Reported as a negative result rather than a win: this augmentation targets
+photometric distortion (rotation, colour jitter, blur, crop), while PlantDoc
+differs mainly in *composition* — clutter, occlusion, several leaves per frame.
+Making the model robust to a distortion that was not the obstacle does not move
+the field number.
+
+**Track A therefore remains the shipped model.** It wins on every measured
+metric, so `load_predictor` serves it by default and a fine-tuned checkpoint is
+used only when explicitly requested.
+
 ### The confidence threshold does not save it
 
 The app is supposed to say UNKNOWN rather than guess. On field photos it fails,
@@ -111,9 +156,9 @@ Being precise here matters, so the choices are stated rather than buried:
 - **One label per frame**: the annotation with the largest bounding-box area.
   Some PlantDoc frames contain several leaves; this is the standard way to adapt
   a detection set to classification, and it adds label noise.
-- **This is Track A.** A frozen linear probe. Augmented fine-tuning is the
-  obvious next lever and the loop is written (`src/finetune.py`), but it has not
-  been run to completion, so no improved field number is claimed.
+- **Track A remains the best model.** Track B (head-only fine-tune with
+  augmentation) was run to completion and did not beat it: +1.09 field points
+  at matched resolution, McNemar p = 0.125.
 - PlantDoc images are redistributed by the app's download script, not vendored
   into this repo.
 
@@ -204,12 +249,19 @@ python -m src.field_eval --crop   # cropped-to-leaf accuracy
 **Fine-tuning:**
 
 ```bat
-REM Track C-lite, CPU-friendly (MobileNetV3-Small, 160px)
-python -m src.finetune --epochs 3 --size 160 --workers 0
+REM Track B: head only, augmentation on, ~26 min on a laptop CPU
+python -m src.finetune --freeze-backbone --size 160 --epochs 3 --batch-size 64 --lr 1e-2 --skip-field
+
+REM then measure the field set separately (a crash here cannot lose the run)
+python -m src.finetune --eval-only --size 160
 
 REM Track C on a GPU (EfficientNet-B0, 224px)
 python -m src.finetune --architecture efficientnet_b0 --size 224 --epochs 5 --workers 8
 ```
+
+`--skip-field` trains and measures the lab set only. Field evaluation is the
+slow part and is deliberately a separate step: a checkpoint is written after
+every epoch, so an interruption costs at most the epoch in progress.
 
 On Colab, open `notebooks/colab_track_c.ipynb` and set the runtime to T4.
 It clones the project, fetches the data, and calls `src.finetune` — it does not
@@ -238,6 +290,8 @@ src/train.py          training tracks
 src/evaluate.py       metrics, confusion matrix, unknown rejection
 src/field_eval.py     PlantDoc loading, label mapping, lab-vs-field gap
 src/finetune.py       augmented fine-tuning, lab + field eval per epoch
+src/matched_baseline.py  frozen probe at any input size (the controlled baseline)
+src/paired_test.py    McNemar test on identical field images
 src/predict.py        single-image inference + attention maps
 notebooks/            Colab notebook for Track C
 app.py                Streamlit front end
@@ -257,11 +311,10 @@ data/                 dataset (gitignored)
   there (see the field table). Do not read a high confidence as evidence.
 - **The field metric covers 29 of 38 classes**, because PlantDoc has no
   counterpart for the other 9. Field accuracy on those 9 is unknown.
-- **Every measurement here is Track A**, a frozen linear probe. The
-  fine-tuning loop exists but Track C has not been run: it needs a GPU, and the
-  notebook that would run it is written but untested. Fine-tuning may close part
-  of the gap — that is a hypothesis, not a result, and no fine-tuned number is
-  claimed.
+- **Fine-tuning does not currently beat the linear probe.** Track B (head only,
+  augmentation on) gains +1.09 field points at matched resolution, with McNemar
+  p = 0.125 — not significant. Full fine-tuning (Track C) has never been run, so
+  whether feature adaptation closes the gap remains a hypothesis.
 - **38 classes only.** Anything outside those classes has no correct answer.
 - **This is not a diagnosis.** Do not decide how to treat a crop from this.
 
@@ -274,10 +327,17 @@ data/                 dataset (gitignored)
 - [x] **Attention maps** — CAM for the linear probe, Grad-CAM for fine-tuned heads
 - [x] **Fine-tuning loop** — `src/finetune.py`, augmentation on, lab + field
       measured every epoch
-- [ ] **Track B** — freeze the backbone, fine-tune the head only. **Run before
-      Track C**: it isolates the augmentation effect.
+- [x] **Track B** — head-only fine-tune, augmentation on. 94.95% lab / 15.36%
+      field. Against a matched 160px control: +1.09 field points, McNemar
+      p = 0.125 — **no significant gain** from augmentation.
+- [x] **Matched-resolution control** — frozen probe at 160px, so the Track B
+      effect is measured against the right baseline rather than confounded with
+      resolution.
+- [x] **Paired significance test** — McNemar on identical field images
+      (`src/paired_test.py`), so small differences are not reported as wins.
 - [ ] **Track C** — EfficientNet-B0 @ 224 on a T4. Notebook written, **never
-      executed** (no GPU here). Until it runs, no fine-tuned number exists.
+      executed** (no GPU here). Whether feature adaptation closes the gap is
+      still untested.
 - [ ] **Background-shortcut test** — re-run with backgrounds masked, to quantify
       how much of the lab accuracy is background rather than lesion
 - [ ] Train/serve version pinning or ONNX export
