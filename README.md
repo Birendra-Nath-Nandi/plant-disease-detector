@@ -212,8 +212,13 @@ python -m src.finetune --architecture efficientnet_b0 --size 224 --epochs 5 --wo
 ```
 
 On Colab, open `notebooks/colab_track_c.ipynb` and set the runtime to T4.
-It clones or copies the project, fetches the data, and calls `src.finetune` —
-it does not reimplement training.
+It clones the project, fetches the data, and calls `src.finetune` — it does not
+reimplement training.
+
+Run **Track B before Track C** (~5 min vs ~1 hour). Track B freezes the backbone,
+so a change in its field number is attributable to augmentation alone. Without
+that baseline, a Track C gain cannot be split between augmentation and feature
+adaptation, and the result is not interpretable.
 
 **Single image:**
 
@@ -269,7 +274,8 @@ data/                 dataset (gitignored)
 - [x] **Attention maps** — CAM for the linear probe, Grad-CAM for fine-tuned heads
 - [x] **Fine-tuning loop** — `src/finetune.py`, augmentation on, lab + field
       measured every epoch
-- [ ] **Track B** — freeze the backbone, fine-tune the head only
+- [ ] **Track B** — freeze the backbone, fine-tune the head only. **Run before
+      Track C**: it isolates the augmentation effect.
 - [ ] **Track C** — EfficientNet-B0 @ 224 on a T4. Notebook written, **never
       executed** (no GPU here). Until it runs, no fine-tuned number exists.
 - [ ] **Background-shortcut test** — re-run with backgrounds masked, to quantify
